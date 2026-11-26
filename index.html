@@ -1,0 +1,1424 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Taka Awy — Gestão de Estacionamento</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root{--ink:#182924;--muted:#66756d;--cream:#f4f2e9;--forest:#173f32;--line:#dedfd5;--orange:#e9a54e}
+    *{box-sizing:border-box}
+    body{font-family:'DM Sans',sans-serif;color:var(--ink);margin:0}
+    .display{font-family:'Fraunces',serif}
+    .surface{background:#fffefa;border:1px solid var(--line);box-shadow:0 12px 35px rgba(24,41,36,.045)}
+    .field{width:100%;background:#fff;border:1px solid #cbd2c9;border-radius:12px;padding:11px 13px;color:var(--ink)}
+    .field:focus{outline:3px solid rgba(36,102,77,.2);border-color:#24664d}
+    button:focus-visible{outline:3px solid var(--orange);outline-offset:3px}
+    button:disabled{opacity:.55;cursor:not-allowed}
+    .filter.active{background:var(--forest);color:#fff}
+    .session-row{width:100%;text-align:left;border:1px solid transparent;border-radius:14px;padding:14px;transition:background .2s,border-color .2s}
+    .session-row:hover,.session-row.selected{background:#edf3ec;border-color:#c6d9c8}
+    .spot{border:1px solid #c6d9c8;background:#e6f1e7;border-radius:13px;padding:12px;text-align:left;min-height:67px}
+    .spot.occupied{border-color:#ead6ae;background:#fcf0d7}
+    .spot.monthly{border-color:#bcd4e6;background:#e4eff7}
+    .badge-monthly{background:#dbe9f4;color:#1d4f6e}
+    .badge-hourly{background:#e6f1e7;color:#173f32}
+    .tab-btn.active{background:var(--forest);color:#fff}
+    .nav-item{display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:12px;color:#dbe6dc;text-decoration:none;font-weight:600;font-size:14px;transition:all .15s;white-space:nowrap}
+    .nav-item:hover{background:#1f4a3b;color:#fff}
+    .nav-item.active{background:#e9a54e;color:#173f32}
+    .invoice-card{border:1px solid var(--line);border-radius:14px;padding:14px;transition:all .15s}
+    .invoice-card:hover{border-color:#c6d9c8;background:#f7faf6}
+
+    /* === SIDEBAR ESTÁTICA (nunca se move) === */
+    #app-sidebar{
+      position: sticky;
+      top: 0;
+      align-self: flex-start;
+      height: 100vh;
+      width: 260px;
+      flex-shrink: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+    @media (max-width: 900px){
+      #app-sidebar{ width: 72px; }
+      #app-sidebar .nav-label{ display: none; }
+      #app-sidebar .brand-text{ display: none; }
+      #app-sidebar .nav-item{ justify-content: center; padding: 12px 0; }
+      #app-sidebar .sidebar-footer-text{ display: none; }
+    }
+
+    .page{display:none}
+    .page.active{display:block}
+
+    @media print{
+      .no-print{display:none !important}
+      body{background:#fff}
+      #app-sidebar, header, footer{display:none !important}
+      main{margin:0 !important;padding:0 !important;max-width:100% !important}
+      .surface{box-shadow:none !important;border:none !important}
+      #print-report{display:block !important}
+    }
+    .appear{animation:rise .35s both}
+    @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+
+    /* Relatório: tabelas */
+    .report-table{width:100%;border-collapse:collapse;font-size:14px}
+    .report-table th{text-align:left;padding:10px 8px;border-bottom:2px solid var(--line);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#66756d}
+    .report-table td{padding:10px 8px;border-bottom:1px solid #eee}
+    .report-table tr:last-child td{border-bottom:none}
+    .report-table .num{text-align:right;font-variant-numeric:tabular-nums}
+  </style>
+</head>
+<body>
+
+<div class="flex min-h-screen">
+
+  <!-- ===================== SIDEBAR ESTÁTICA ===================== -->
+  <aside id="app-sidebar" class="no-print" style="background:#173f32;display:flex;flex-direction:column">
+
+    <div class="px-4 py-5 flex items-center gap-3" style="border-bottom:1px solid #285542">
+      <div class="w-11 h-11 rounded-2xl flex items-center justify-center font-bold text-xl flex-shrink-0" style="background:#e9a54e;color:#173f32">P</div>
+      <div class="brand-text">
+        <p class="font-bold text-white">Parque</p>
+        <p class="text-[11px]" style="color:#a8c1b0">GESTÃO COMPLETA</p>
+      </div>
+    </div>
+
+    <nav class="flex-1 p-3 space-y-1">
+      <a href="#/dashboard" class="nav-item" data-route="dashboard">
+        <span style="font-size:18px">🏠</span> <span class="nav-label">Dashboard</span>
+      </a>
+      <a href="#/parking" class="nav-item" data-route="parking">
+        <span style="font-size:18px">🅿️</span> <span class="nav-label">Estacionamento</span>
+      </a>
+      <a href="#/clients" class="nav-item" data-route="clients">
+        <span style="font-size:18px">👥</span> <span class="nav-label">Clientes</span>
+      </a>
+      <a href="#/invoices" class="nav-item" data-route="invoices">
+        <span style="font-size:18px">🧾</span> <span class="nav-label">Faturas</span>
+      </a>
+      <a href="#/reports" class="nav-item" data-route="reports">
+        <span style="font-size:18px">📊</span> <span class="nav-label">Relatórios</span>
+      </a>
+    </nav>
+
+    <div class="p-3" style="border-top:1px solid #285542">
+      <button onclick="exportBackup()" class="w-full nav-item" style="justify-content:flex-start;background:transparent">
+        <span style="font-size:18px">⬇</span> <span class="nav-label">Exportar backup</span>
+      </button>
+      <button onclick="document.getElementById('import-file').click()" class="w-full nav-item" style="justify-content:flex-start;background:transparent">
+        <span style="font-size:18px">⬆</span> <span class="nav-label">Importar backup</span>
+      </button>
+      <input type="file" id="import-file" accept="application/json" class="hidden" onchange="importBackup(event)">
+    </div>
+
+    <div class="px-4 py-3 text-[11px] sidebar-footer-text" style="border-top:1px solid #285542;color:#7fa28c">
+       Desenvolvido por <a href="https://www.mutechsolutions.co.mz" target="_blank">Mutech Solutions</a> &copy; 2026
+    </div>
+  </aside>
+
+  <!-- ===================== MAIN ===================== -->
+  <div class="flex-1 min-w-0 flex flex-col">
+
+    <header class="no-print" style="background:#fffefa;border-bottom:1px solid var(--line)">
+      <div class="px-4 sm:px-6 py-4 flex items-center justify-between gap-3 flex-wrap">
+        <div>
+          <p id="page-eyebrow" class="text-[11px] uppercase tracking-[.2em] font-bold" style="color:#a56830">PAINEL</p>
+          <h1 id="page-title" class="display font-semibold text-xl sm:text-2xl">Dashboard</h1>
+        </div>
+        <div class="flex gap-2 flex-wrap">
+          <button id="global-scan-btn" class="rounded-full px-4 py-2 text-sm font-bold" style="background:#e9a54e;color:#173f32">
+            📷 Ler QR
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 p-4 sm:p-6 max-w-[1500px] w-full mx-auto">
+
+      <!-- DASHBOARD (mantido) -->
+      <section id="page-dashboard" class="page active">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6 appear">
+          <div class="surface rounded-2xl p-5"><p class="text-sm" style="color:#66756d">Lugares livres</p><p id="dash-free" class="text-3xl font-bold mt-2 tabular-nums">—</p></div>
+          <div class="surface rounded-2xl p-5"><p class="text-sm" style="color:#66756d">Ocupados (hora)</p><p id="dash-hourly" class="text-3xl font-bold mt-2 tabular-nums">—</p></div>
+          <div class="surface rounded-2xl p-5"><p class="text-sm" style="color:#66756d">Mensalistas</p><p id="dash-monthly" class="text-3xl font-bold mt-2 tabular-nums">—</p></div>
+          <div class="surface rounded-2xl p-5"><p class="text-sm" style="color:#66756d">Clientes</p><p id="dash-clients" class="text-3xl font-bold mt-2 tabular-nums">—</p></div>
+          <div class="surface rounded-2xl p-5"><p class="text-sm" style="color:#66756d">Faturas pendentes</p><p id="dash-invoices-pending" class="text-3xl font-bold mt-2 tabular-nums">—</p></div>
+          <div class="surface rounded-2xl p-5"><p class="text-sm" style="color:#66756d">Receita do mês</p><p id="dash-revenue" class="text-2xl font-bold mt-2 tabular-nums">—</p></div>
+          <div class="surface rounded-2xl p-5 col-span-2"><p class="text-sm" style="color:#66756d">Sessões encerradas</p><p id="dash-closed" class="text-3xl font-bold mt-2 tabular-nums">—</p></div>
+        </div>
+        <div class="grid lg:grid-cols-2 gap-4">
+          <div class="surface rounded-2xl p-5"><h2 class="display font-semibold text-lg mb-3">Sessões abertas recentes</h2><div id="dash-recent-sessions" class="space-y-2"></div></div>
+          <div class="surface rounded-2xl p-5"><h2 class="display font-semibold text-lg mb-3">Faturas recentes</h2><div id="dash-recent-invoices" class="space-y-2"></div></div>
+        </div>
+      </section>
+
+      <!-- ESTACIONAMENTO (mantido) -->
+      <section id="page-parking" class="page">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+          <div class="surface rounded-2xl p-5"><p class="text-sm" style="color:#66756d">Lugares livres</p><p id="free-count" class="text-3xl font-bold mt-2 tabular-nums">12</p></div>
+          <div class="surface rounded-2xl p-5"><p class="text-sm" style="color:#66756d">Ocupados (hora)</p><p id="occupied-count" class="text-3xl font-bold mt-2 tabular-nums">0</p></div>
+          <div class="surface rounded-2xl p-5"><p class="text-sm" style="color:#66756d">Mensalistas ativos</p><p id="monthly-count" class="text-3xl font-bold mt-2 tabular-nums">0</p></div>
+          <div class="surface rounded-2xl p-5"><p class="text-sm" style="color:#66756d">Encerradas</p><p id="closed-count" class="text-3xl font-bold mt-2 tabular-nums">0</p></div>
+        </div>
+
+        <section class="surface rounded-2xl p-5 sm:p-6 mb-6">
+          <div class="flex flex-wrap justify-between items-end gap-2 mb-4">
+            <div><h2 class="display font-semibold text-2xl">Mapa de lugares</h2><p class="text-sm mt-1" style="color:#66756d">Toque num lugar para atribuir ou ver sessão.</p></div>
+            <span class="text-sm" style="color:#66756d">Verde: livre · Âmbar: hora · Azul: mensalista</span>
+          </div>
+          <div id="spot-grid" class="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-3"></div>
+        </section>
+
+        <div class="grid grid-cols-1 xl:grid-cols-[380px_minmax(0,1fr)] gap-6 items-start">
+          <aside class="space-y-5">
+            <section class="surface rounded-2xl p-5 sm:p-6">
+              <div class="flex gap-2 mb-4">
+                <button type="button" data-tab="hourly" class="tab-btn active rounded-full px-4 py-2 text-sm font-bold">Por hora</button>
+                <button type="button" data-tab="monthly" class="tab-btn rounded-full px-4 py-2 text-sm font-bold border">Mensalista</button>
+              </div>
+              <form id="entry-form" class="space-y-4">
+                <input type="hidden" id="session-type" value="hourly">
+                <div><label class="block font-semibold mb-2 text-sm">Cliente (opcional)</label><select id="entry-client" class="field"><option value="">— Sem cliente associado —</option></select></div>
+                <div><label class="block font-semibold mb-2 text-sm">Matrícula</label><input id="plate" class="field uppercase" maxlength="20" required placeholder="Ex.: ABC-123-MP"></div>
+                <div><label class="block font-semibold mb-2 text-sm">Tipo de veículo</label><select id="vehicle" class="field"><option>Automóvel</option><option>Motociclo</option><option>Carrinha</option><option>Outro</option></select></div>
+                <div><label class="block font-semibold mb-2 text-sm">Proprietário</label><input id="owner" class="field" maxlength="80" required placeholder="Nome do proprietário"></div>
+                <div><label class="block font-semibold mb-2 text-sm">Lugar livre</label><select id="spot" class="field" required></select></div>
+                <div id="hourly-fields"><label class="block font-semibold mb-2 text-sm">Tarifa (MT/hora)</label><input id="tariff" class="field" type="number" min="0.01" max="999999" step="0.01" value="50" required></div>
+                <div id="monthly-fields" class="hidden space-y-3">
+                  <div><label class="block font-semibold mb-2 text-sm">Valor mensal (MT)</label><input id="monthly-fee" class="field" type="number" min="0.01" max="999999" step="0.01" value="2500"></div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div><label class="block font-semibold mb-2 text-sm">Início</label><input id="monthly-start" class="field" type="date"></div>
+                    <div><label class="block font-semibold mb-2 text-sm">Fim</label><input id="monthly-end" class="field" type="date"></div>
+                  </div>
+                </div>
+                <div><label class="block font-semibold mb-2 text-sm">Observações (opcional)</label><input id="notes" class="field" maxlength="150" placeholder="Informações adicionais"></div>
+                <button id="entry-button" type="submit" class="w-full rounded-xl px-5 py-3 font-bold text-white" style="background:#173f32">Abrir sessão e gerar QR</button>
+              </form>
+            </section>
+
+            <section class="surface rounded-2xl p-5 sm:p-6">
+              <h2 class="display font-semibold text-2xl mb-4">Consultar sessões</h2>
+              <div class="flex flex-wrap gap-2 mb-4">
+                <button type="button" data-filter="all" class="filter active rounded-full px-3 py-1.5 text-sm border">Todas</button>
+                <button type="button" data-filter="open" class="filter rounded-full px-3 py-1.5 text-sm border">Abertas</button>
+                <button type="button" data-filter="monthly" class="filter rounded-full px-3 py-1.5 text-sm border">Mensalistas</button>
+                <button type="button" data-filter="closed" class="filter rounded-full px-3 py-1.5 text-sm border">Encerradas</button>
+              </div>
+              <p id="list-empty" class="py-5 text-sm" style="color:#66756d">Ainda não há sessões neste filtro.</p>
+              <div id="session-list" class="space-y-1"></div>
+            </section>
+          </aside>
+
+          <section class="surface rounded-2xl p-5 sm:p-7 min-h-[390px]">
+            <div id="detail-empty" class="py-16 text-center">
+              <div class="mx-auto mb-5 w-16 h-16 rounded-2xl flex items-center justify-center text-3xl" style="background:#e8eee6">↗</div>
+              <h2 class="display font-semibold text-2xl">Escolha uma sessão</h2>
+              <p class="mt-2" style="color:#66756d">Selecione uma sessão da lista ou registe uma nova entrada.</p>
+            </div>
+            <div id="detail-content" class="hidden">
+              <div class="flex flex-wrap items-start justify-between gap-4 pb-6 border-b border-[#e3e6dd]">
+                <div class="min-w-0">
+                  <p class="uppercase tracking-[.17em] font-bold mb-2 text-xs" style="color:#a56830">DETALHES DA SESSÃO</p>
+                  <h2 id="detail-plate" class="display text-2xl sm:text-3xl font-semibold break-words"></h2>
+                  <p id="detail-owner" class="mt-2 break-words"></p>
+                </div>
+                <div class="flex flex-col items-end gap-2">
+                  <span id="detail-status" class="rounded-full px-3 py-1.5 text-sm font-bold"></span>
+                  <span id="detail-type-badge" class="rounded-full px-3 py-1 text-xs font-bold"></span>
+                </div>
+              </div>
+              <div class="grid sm:grid-cols-[auto_1fr] gap-4 my-6 items-center">
+                <div class="rounded-2xl p-4 bg-white border-2 border-[#e3e6dd] flex flex-col items-center">
+                  <canvas id="qr-canvas" width="180" height="180"></canvas>
+                  <p class="text-[10px] mt-2 text-center" style="color:#66756d">QR de acesso</p>
+                </div>
+                <div class="rounded-2xl p-5" style="background:#eaf0e7">
+                  <p class="text-sm" style="color:#52695c">Valor a pagar</p>
+                  <p id="detail-amount" class="text-2xl font-bold mt-1 tabular-nums"></p>
+                  <p class="text-sm mt-3" style="color:#52695c">Pagamento</p>
+                  <p id="detail-payment" class="text-xl font-bold mt-1"></p>
+                </div>
+              </div>
+              <dl class="grid sm:grid-cols-2 gap-x-5 gap-y-4 mb-6">
+                <div><dt class="font-semibold text-sm">Lugar</dt><dd id="detail-spot"></dd></div>
+                <div><dt class="font-semibold text-sm">Veículo</dt><dd id="detail-vehicle"></dd></div>
+                <div><dt class="font-semibold text-sm">Tarifa</dt><dd id="detail-tariff"></dd></div>
+                <div><dt class="font-semibold text-sm">Entrada</dt><dd id="detail-entry"></dd></div>
+                <div><dt class="font-semibold text-sm">Saída</dt><dd id="detail-exit"></dd></div>
+                <div><dt class="font-semibold text-sm">Observações</dt><dd id="detail-notes" class="break-words"></dd></div>
+                <div id="monthly-info" class="hidden sm:col-span-2"><dt class="font-semibold text-sm">Mensalidade</dt><dd id="detail-monthly"></dd></div>
+              </dl>
+              <div id="open-actions" class="mb-7">
+                <p class="mb-3 text-sm" style="color:#66756d">Cobrança por hora iniciada, mínimo de uma hora.</p>
+                <button id="close-button" type="button" class="rounded-xl border px-4 py-2.5 font-semibold" style="color:#91452f">Fechar sessão e calcular valor</button>
+                <div id="close-confirmation" class="hidden mt-3 flex flex-wrap items-center gap-2">
+                  <span class="font-semibold text-sm">Confirmar saída?</span>
+                  <button id="confirm-close" type="button" class="rounded-xl px-4 py-2.5 font-bold text-white" style="background:#91452f">Sim, fechar</button>
+                  <button id="cancel-close" type="button" class="rounded-xl border px-4 py-2.5">Cancelar</button>
+                </div>
+              </div>
+              <div id="monthly-actions" class="hidden mb-7"><button id="renew-monthly" type="button" class="rounded-xl px-4 py-2.5 font-bold text-white" style="background:#1d4f6e">Renovar mensalidade (+30 dias)</button></div>
+              <div id="payment-actions" class="hidden mb-7"><button id="pay-button" type="button" class="rounded-xl px-4 py-2.5 font-bold text-white" style="background:#173f32">Marcar como pago</button></div>
+              <div class="mb-7 flex flex-wrap gap-2">
+                <button id="invoice-session-btn" type="button" class="rounded-xl px-4 py-2.5 font-bold text-white" style="background:#a56830">🧾 Gerar fatura desta sessão</button>
+                <button id="delete-button" type="button" class="rounded-xl border px-4 py-2.5 font-semibold" style="color:#91452f;border-color:#91452f">🗑 Apagar</button>
+              </div>
+              <div class="border-t border-[#e3e6dd] pt-6"><h3 class="display font-semibold text-lg mb-3">Histórico</h3><ol id="history-list" class="space-y-3"></ol></div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- CLIENTES (mantido) -->
+      <section id="page-clients" class="page">
+        <div class="grid lg:grid-cols-[380px_minmax(0,1fr)] gap-6 items-start">
+          <section class="surface rounded-2xl p-5 sm:p-6">
+            <h2 class="display font-semibold text-2xl mb-1">Novo cliente</h2>
+            <p class="text-sm mb-4" style="color:#66756d">O email será usado para envio de faturas.</p>
+            <form id="client-form" class="space-y-3">
+              <input type="hidden" id="client-id">
+              <div><label class="block font-semibold mb-1 text-sm">Nome *</label><input id="client-name" class="field" maxlength="100" required></div>
+              <div><label class="block font-semibold mb-1 text-sm">Email *</label><input id="client-email" class="field" type="email" required></div>
+              <div class="grid grid-cols-2 gap-2">
+                <div><label class="block font-semibold mb-1 text-sm">Telefone</label><input id="client-phone" class="field" maxlength="30"></div>
+                <div><label class="block font-semibold mb-1 text-sm">NIF</label><input id="client-nif" class="field" maxlength="20"></div>
+              </div>
+              <div><label class="block font-semibold mb-1 text-sm">Endereço</label><input id="client-address" class="field" maxlength="150"></div>
+              <div><label class="block font-semibold mb-1 text-sm">Notas</label><input id="client-notes" class="field" maxlength="200"></div>
+              <div class="flex gap-2 pt-2">
+                <button id="client-save-btn" type="submit" class="flex-1 rounded-xl px-4 py-3 font-bold text-white" style="background:#173f32">Guardar cliente</button>
+                <button id="client-cancel-btn" type="button" class="hidden rounded-xl border px-4 py-3 font-semibold">Cancelar</button>
+              </div>
+            </form>
+          </section>
+          <section class="surface rounded-2xl p-5 sm:p-6">
+            <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+              <h2 class="display font-semibold text-2xl">Clientes</h2>
+              <input id="client-search" class="field" style="max-width:260px" placeholder="Pesquisar nome/email…">
+            </div>
+            <p id="clients-empty" class="py-6 text-sm" style="color:#66756d">Ainda não há clientes.</p>
+            <div id="client-list" class="space-y-2"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- FATURAS (mantido) -->
+      <section id="page-invoices" class="page">
+        <div class="grid sm:grid-cols-4 gap-4 mb-6">
+          <div class="surface rounded-2xl p-5"><p class="text-sm" style="color:#66756d">Total faturas</p><p id="inv-total" class="text-3xl font-bold mt-2 tabular-nums">0</p></div>
+          <div class="surface rounded-2xl p-5"><p class="text-sm" style="color:#66756d">Rascunhos</p><p id="inv-draft" class="text-3xl font-bold mt-2 tabular-nums">0</p></div>
+          <div class="surface rounded-2xl p-5"><p class="text-sm" style="color:#66756d">Enviadas</p><p id="inv-sent" class="text-3xl font-bold mt-2 tabular-nums">0</p></div>
+          <div class="surface rounded-2xl p-5"><p class="text-sm" style="color:#66756d">Pagas</p><p id="inv-paid" class="text-3xl font-bold mt-2 tabular-nums">0</p></div>
+        </div>
+        <div class="grid lg:grid-cols-[400px_minmax(0,1fr)] gap-6 items-start">
+          <section class="surface rounded-2xl p-5 sm:p-6">
+            <h2 class="display font-semibold text-2xl mb-1">Nova fatura</h2>
+            <p class="text-sm mb-4" style="color:#66756d">Selecione o cliente e adicione os itens.</p>
+            <form id="invoice-form" class="space-y-3">
+              <div><label class="block font-semibold mb-1 text-sm">Cliente *</label><select id="inv-client" class="field" required><option value="">— Selecione —</option></select></div>
+              <div class="grid grid-cols-2 gap-2">
+                <div><label class="block font-semibold mb-1 text-sm">Emissão</label><input id="inv-issued" class="field" type="date"></div>
+                <div><label class="block font-semibold mb-1 text-sm">Vencimento</label><input id="inv-due" class="field" type="date"></div>
+              </div>
+              <div>
+                <label class="block font-semibold mb-1 text-sm">Itens</label>
+                <div id="invoice-items" class="space-y-2"></div>
+                <button type="button" id="add-item-btn" class="mt-2 text-sm font-bold" style="color:#a56830">+ Adicionar item</button>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div><label class="block font-semibold mb-1 text-sm">IVA (%)</label><input id="inv-iva" class="field" type="number" min="0" max="100" step="0.01" value="16"></div>
+                <div><label class="block font-semibold mb-1 text-sm">Notas</label><input id="inv-notes" class="field" maxlength="200"></div>
+              </div>
+              <div class="rounded-xl p-3 text-sm" style="background:#f7f2e6">
+                <div class="flex justify-between"><span>Subtotal</span><span id="inv-subtotal">0,00 MT</span></div>
+                <div class="flex justify-between"><span>IVA</span><span id="inv-iva-amount">0,00 MT</span></div>
+                <div class="flex justify-between font-bold text-base mt-1"><span>Total</span><span id="inv-total-amount">0,00 MT</span></div>
+              </div>
+              <button id="invoice-save-btn" type="submit" class="w-full rounded-xl px-4 py-3 font-bold text-white" style="background:#173f32">Criar fatura (rascunho)</button>
+            </form>
+          </section>
+          <section class="surface rounded-2xl p-5 sm:p-6">
+            <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+              <h2 class="display font-semibold text-2xl">Faturas emitidas</h2>
+              <select id="invoice-filter" class="field" style="max-width:180px">
+                <option value="all">Todas</option>
+                <option value="draft">Rascunhos</option>
+                <option value="sent">Enviadas</option>
+                <option value="paid">Pagas</option>
+              </select>
+            </div>
+            <p id="invoices-empty" class="py-6 text-sm" style="color:#66756d">Nenhuma fatura emitida.</p>
+            <div id="invoice-list" class="space-y-2"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ===================== RELATÓRIOS ===================== -->
+      <section id="page-reports" class="page">
+
+        <!-- Filtro -->
+        <div class="surface rounded-2xl p-5 sm:p-6 mb-6 no-print">
+          <div class="flex flex-wrap items-end gap-3">
+            <div>
+              <label class="block font-semibold mb-1 text-sm">Mês</label>
+              <select id="report-month" class="field" style="min-width:140px">
+                <option value="1">Janeiro</option><option value="2">Fevereiro</option><option value="3">Março</option>
+                <option value="4">Abril</option><option value="5">Maio</option><option value="6">Junho</option>
+                <option value="7">Julho</option><option value="8">Agosto</option><option value="9">Setembro</option>
+                <option value="10">Outubro</option><option value="11">Novembro</option><option value="12">Dezembro</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold mb-1 text-sm">Ano</label>
+              <input id="report-year" class="field" type="number" min="2020" max="2100" style="width:100px">
+            </div>
+            <button id="report-generate" class="rounded-xl px-5 py-2.5 font-bold text-white" style="background:#173f32">📊 Gerar relatório</button>
+            <button id="report-print" class="rounded-xl border px-4 py-2.5 font-semibold">🖨 Imprimir / PDF</button>
+            <button id="report-export" class="rounded-xl border px-4 py-2.5 font-semibold">⬇ Exportar JSON</button>
+          </div>
+        </div>
+
+        <!-- Área do relatório -->
+        <div id="print-report" class="space-y-6">
+
+          <!-- Cabeçalho do relatório -->
+          <div class="surface rounded-2xl p-6">
+            <div class="flex justify-between items-start flex-wrap gap-4">
+              <div>
+                <p class="text-xs uppercase font-bold tracking-widest mb-1" style="color:#a56830">RELATÓRIO MENSAL</p>
+                <h2 id="report-title" class="display font-semibold text-3xl">—</h2>
+                <p class="text-sm mt-2" style="color:#66756d">Taka Awy · Gestão de Estacionamento</p>
+              </div>
+              <div class="text-right">
+                <p class="text-sm" style="color:#66756d">Gerado em</p>
+                <p id="report-generated-at" class="font-semibold">—</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- KPIs -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div class="surface rounded-2xl p-5">
+              <p class="text-sm" style="color:#66756d">Receita total</p>
+              <p id="rp-revenue" class="text-2xl font-bold mt-2 tabular-nums">—</p>
+            </div>
+            <div class="surface rounded-2xl p-5">
+              <p class="text-sm" style="color:#66756d">Sessões encerradas</p>
+              <p id="rp-sessions" class="text-2xl font-bold mt-2 tabular-nums">—</p>
+            </div>
+            <div class="surface rounded-2xl p-5">
+              <p class="text-sm" style="color:#66756d">Faturas emitidas</p>
+              <p id="rp-invoices" class="text-2xl font-bold mt-2 tabular-nums">—</p>
+            </div>
+            <div class="surface rounded-2xl p-5">
+              <p class="text-sm" style="color:#66756d">Taxa de pagamento</p>
+              <p id="rp-payment-rate" class="text-2xl font-bold mt-2 tabular-nums">—</p>
+            </div>
+          </div>
+
+          <!-- Detalhe de receita -->
+          <div class="grid lg:grid-cols-2 gap-4">
+            <div class="surface rounded-2xl p-5">
+              <h3 class="display font-semibold text-lg mb-3">Receita por tipo</h3>
+              <div class="space-y-2">
+                <div class="flex justify-between"><span>Estacionamento por hora</span><span id="rp-hourly" class="font-bold tabular-nums">—</span></div>
+                <div class="flex justify-between"><span>Mensalistas</span><span id="rp-monthly" class="font-bold tabular-nums">—</span></div>
+                <div class="flex justify-between border-t pt-2 mt-2"><span>Faturas pagas</span><span id="rp-invoiced" class="font-bold tabular-nums">—</span></div>
+                <div class="flex justify-between border-t pt-2 mt-2"><span class="font-bold">Total</span><span id="rp-total" class="font-bold tabular-nums">—</span></div>
+              </div>
+            </div>
+            <div class="surface rounded-2xl p-5">
+              <h3 class="display font-semibold text-lg mb-3">Faturas por estado</h3>
+              <div class="space-y-2">
+                <div class="flex justify-between"><span>Rascunhos</span><span id="rp-inv-draft" class="font-bold tabular-nums">—</span></div>
+                <div class="flex justify-between"><span>Enviadas</span><span id="rp-inv-sent" class="font-bold tabular-nums">—</span></div>
+                <div class="flex justify-between"><span>Pagas</span><span id="rp-inv-paid" class="font-bold tabular-nums">—</span></div>
+                <div class="flex justify-between border-t pt-2 mt-2"><span>Valor pendente</span><span id="rp-inv-pending" class="font-bold tabular-nums">—</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Top clientes -->
+          <div class="surface rounded-2xl p-5">
+            <h3 class="display font-semibold text-lg mb-3">Top clientes do mês</h3>
+            <div id="rp-top-clients"></div>
+          </div>
+
+          <!-- Sessões detalhadas -->
+          <div class="surface rounded-2xl p-5">
+            <h3 class="display font-semibold text-lg mb-3">Sessões encerradas no período</h3>
+            <div class="overflow-x-auto">
+              <table class="report-table">
+                <thead>
+                  <tr>
+                    <th>Matrícula</th><th>Lugar</th><th>Tipo</th><th>Entrada</th><th>Saída</th>
+                    <th class="num">Horas</th><th class="num">Valor</th><th>Pagamento</th>
+                  </tr>
+                </thead>
+                <tbody id="rp-sessions-body"></tbody>
+              </table>
+            </div>
+            <p id="rp-sessions-empty" class="py-4 text-sm" style="color:#66756d">Sem sessões encerradas neste mês.</p>
+          </div>
+
+          <!-- Faturas detalhadas -->
+          <div class="surface rounded-2xl p-5">
+            <h3 class="display font-semibold text-lg mb-3">Faturas do período</h3>
+            <div class="overflow-x-auto">
+              <table class="report-table">
+                <thead>
+                  <tr>
+                    <th>Número</th><th>Cliente</th><th>Emissão</th><th>Estado</th>
+                    <th class="num">Subtotal</th><th class="num">IVA</th><th class="num">Total</th>
+                  </tr>
+                </thead>
+                <tbody id="rp-invoices-body"></tbody>
+              </table>
+            </div>
+            <p id="rp-invoices-empty" class="py-4 text-sm" style="color:#66756d">Sem faturas neste mês.</p>
+          </div>
+
+        </div>
+      </section>
+
+    </main>
+
+    <footer class="no-print px-4 sm:px-6 py-4 text-xs" style="color:#66756d;border-top:1px solid var(--line);background:#fffefa">
+      Desenvolvido por <a href="https://www.mutechsolutions.co.mz" target="_blank">Mutech Solutions</a> &copy; 2026
+    </footer>
+  </div>
+</div>
+
+<!-- MODAL SCANNER -->
+<div id="scanner-modal" class="hidden fixed inset-0 z-50 items-center justify-center p-4 no-print" style="background:rgba(0,0,0,.7)">
+  <div class="surface rounded-2xl p-5 w-full max-w-md">
+    <div class="flex justify-between items-center mb-3">
+      <h3 class="display font-semibold text-xl">Ler QR de acesso</h3>
+      <button id="close-scanner" class="rounded-full w-9 h-9 font-bold" style="background:#eee">✕</button>
+    </div>
+    <div id="qr-reader"></div>
+    <p id="scan-result" class="mt-3 text-sm font-semibold"></p>
+  </div>
+</div>
+
+<!-- MODAL FATURA -->
+<div id="invoice-modal" class="hidden fixed inset-0 z-50 items-start justify-center p-4 overflow-y-auto no-print" style="background:rgba(0,0,0,.7)">
+  <div class="surface rounded-2xl w-full max-w-2xl my-8" id="invoice-print-area">
+    <div class="flex justify-between items-center p-5 border-b border-[#e3e6dd] no-print">
+      <h3 class="display font-semibold text-xl">Fatura</h3>
+      <button onclick="closeInvoiceModal()" class="rounded-full w-9 h-9 font-bold" style="background:#eee">✕</button>
+    </div>
+    <div id="invoice-view" class="p-6"></div>
+    <div class="p-5 border-t border-[#e3e6dd] flex flex-wrap gap-2 justify-end no-print">
+      <button onclick="window.print()" class="rounded-xl border px-4 py-2.5 font-semibold">🖨 Imprimir / PDF</button>
+      <button id="invoice-send-email" class="rounded-xl px-4 py-2.5 font-bold text-white" style="background:#173f32">📧 Enviar por email</button>
+      <button id="invoice-send-whatsapp" class="rounded-xl px-4 py-2.5 font-bold text-white" style="background:#25623f">💬 Enviar por WhatsApp</button>
+      <button id="invoice-mark-sent" class="rounded-xl px-4 py-2.5 font-bold" style="background:#e9a54e;color:#173f32">✔ Marcar enviada</button>
+      <button id="invoice-mark-paid" class="rounded-xl px-4 py-2.5 font-bold text-white" style="background:#a56830">💰 Marcar paga</button>
+    </div>
+  </div>
+</div>
+
+<p id="feedback" role="status" aria-live="polite" class="fixed bottom-4 right-4 z-50 px-4 py-3 rounded-xl shadow-lg text-sm font-semibold hidden no-print"></p>
+
+<script>
+/* ============================================================
+   UTILITÁRIOS
+============================================================ */
+const $ = id => document.getElementById(id);
+const spots = Array.from({length:12}, (_,i) => 'A' + String(i+1).padStart(2,'0'));
+const sessions = new Map();
+const clients = new Map();
+const invoices = new Map();
+let selectedSessionId = null, sessionFilter = 'all';
+let editingClientId = null, invoiceFilter = 'all';
+let ready = false, scanner = null;
+let currentInvoiceId = null;
+
+const money = n => new Intl.NumberFormat('pt-MZ',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(n)||0)+' MT';
+const dateText = iso => iso && !Number.isNaN(Date.parse(iso)) ? new Intl.DateTimeFormat('pt-PT',{dateStyle:'short',timeStyle:'short'}).format(new Date(iso)) : '—';
+const dateOnly = iso => iso && !Number.isNaN(Date.parse(iso)) ? new Intl.DateTimeFormat('pt-PT',{dateStyle:'short'}).format(new Date(iso)) : '—';
+const todayISO = () => new Date().toISOString().slice(0,10);
+const uuid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+  const r = Math.random()*16|0; return (c==='x'?r:(r&0x3|0x8)).toString(16);
+});
+const escapeHtml = s => String(s||'').replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+function toast(text, error=false){
+  const el = $('feedback');
+  el.textContent = text;
+  el.style.background = error ? '#9c4032' : '#24664d';
+  el.style.color = '#fff';
+  el.classList.remove('hidden');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(()=>el.classList.add('hidden'), 4000);
+}
+
+/* ============================================================
+   DB LOCAL
+============================================================ */
+function makeDB(key){
+  return {
+    _onChange: null,
+    _load(){ try { return JSON.parse(localStorage.getItem(key)||'[]'); } catch { return []; } },
+    _save(rows){
+      try {
+        localStorage.setItem(key, JSON.stringify(rows));
+        if (this._onChange) this._onChange(rows);
+        return true;
+      } catch(e){ console.error(e); return false; }
+    },
+    init(cb){ this._onChange = cb; cb(this._load()); return {isOk:true}; },
+    create(data){
+      const rows = this._load();
+      const row = {...data, __id: uuid(), __createdAt: new Date().toISOString()};
+      rows.push(row);
+      if (!this._save(rows)) return {isOk:false, error:'Storage cheio'};
+      return {isOk:true, value:row};
+    },
+    update(data){
+      const rows = this._load();
+      const i = rows.findIndex(r=>r.__id===data.__id);
+      if (i===-1) return {isOk:false, error:'Não encontrado'};
+      rows[i] = {...rows[i], ...data};
+      if (!this._save(rows)) return {isOk:false, error:'Storage cheio'};
+      return {isOk:true, value:rows[i]};
+    },
+    remove(id){
+      const rows = this._load().filter(r=>r.__id!==id);
+      if (!this._save(rows)) return {isOk:false};
+      return {isOk:true};
+    },
+    all(){ return this._load(); }
+  };
+}
+const dbSessions = makeDB('takaawy:records');
+const dbClients  = makeDB('takaawy:clients');
+const dbInvoices = makeDB('takaawy:invoices');
+
+/* ============================================================
+   ROUTER
+============================================================ */
+const routeMeta = {
+  dashboard: {title:'Dashboard', eyebrow:'PAINEL'},
+  parking:   {title:'Estacionamento', eyebrow:'GESTÃO DE LUGARES'},
+  clients:   {title:'Clientes', eyebrow:'GESTÃO DE CLIENTES'},
+  invoices:  {title:'Faturas', eyebrow:'FATURAÇÃO'},
+  reports:   {title:'Relatórios', eyebrow:'RELATÓRIO MENSAL'}
+};
+
+function navigate(){
+  const hash = location.hash.replace(/^#\/?/, '') || 'dashboard';
+  const route = routeMeta[hash] ? hash : 'dashboard';
+
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  const page = $('page-'+route);
+  if (page) page.classList.add('active');
+
+  document.querySelectorAll('.nav-item[data-route]').forEach(el=>{
+    el.classList.toggle('active', el.dataset.route === route);
+  });
+
+  $('page-title').textContent = routeMeta[route].title;
+  $('page-eyebrow').textContent = routeMeta[route].eyebrow;
+
+  if (route === 'dashboard') renderDashboard();
+  if (route === 'parking')   { renderSpots(); renderSessions(); renderDetail(); }
+  if (route === 'clients')   renderClients();
+  if (route === 'invoices')  renderInvoices();
+  if (route === 'reports')   generateReport();
+}
+window.addEventListener('hashchange', navigate);
+
+/* ============================================================
+   HELPERS DOMÍNIO
+============================================================ */
+const occupiedSpots = () => new Map(
+  [...sessions.values()].filter(s=>s.status==='open').map(s=>[s.spot, s])
+);
+const isMonthlyActive = r => {
+  if (r.session_type !== 'monthly') return false;
+  if (!r.monthly_end) return false;
+  return new Date(r.monthly_end) >= new Date(new Date().toDateString());
+};
+
+/* ============================================================
+   DASHBOARD
+============================================================ */
+function renderDashboard(){
+  const openSessions = [...sessions.values()].filter(s=>s.status==='open');
+  const hourly = openSessions.filter(s=>s.session_type!=='monthly');
+  const monthly = openSessions.filter(s=>isMonthlyActive(s));
+  const closed = [...sessions.values()].filter(s=>s.status==='closed');
+  $('dash-free').textContent = spots.length - openSessions.length;
+  $('dash-hourly').textContent = hourly.length;
+  $('dash-monthly').textContent = monthly.length;
+  $('dash-clients').textContent = clients.size;
+  $('dash-closed').textContent = closed.length;
+  $('dash-invoices-pending').textContent = [...invoices.values()].filter(i=>i.status!=='paid').length;
+
+  const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0,0,0,0);
+  const monthRevenue = closed
+    .filter(s=>s.exit_at && new Date(s.exit_at) >= monthStart && s.paid==='paid')
+    .reduce((sum,s)=>sum+Number(s.amount_due||0),0);
+  const invoiceRevenue = [...invoices.values()]
+    .filter(i=>i.status==='paid' && i.paidAt && new Date(i.paidAt) >= monthStart)
+    .reduce((s,i)=>s+Number(i.total||0),0);
+  $('dash-revenue').textContent = money(monthRevenue + invoiceRevenue);
+
+  const rs = $('dash-recent-sessions'); rs.replaceChildren();
+  const recentSessions = openSessions.slice(0,5);
+  if (!recentSessions.length){ const p=document.createElement('p');p.className='text-sm';p.style.color='#66756d';p.textContent='Sem sessões abertas.';rs.appendChild(p); }
+  recentSessions.forEach(s=>{
+    const div=document.createElement('div');
+    div.className='flex justify-between items-center text-sm py-1.5 border-b border-[#eee]';
+    div.innerHTML = `<span><strong>${escapeHtml(s.plate||'—')}</strong> · ${s.spot}</span><span style="color:#66756d">${dateText(s.entry_at)}</span>`;
+    rs.appendChild(div);
+  });
+
+  const ri = $('dash-recent-invoices'); ri.replaceChildren();
+  const recentInv = [...invoices.values()].sort((a,b)=>(b.issuedAt||'').localeCompare(a.issuedAt||'')).slice(0,5);
+  if (!recentInv.length){ const p=document.createElement('p');p.className='text-sm';p.style.color='#66756d';p.textContent='Sem faturas.';ri.appendChild(p); }
+  recentInv.forEach(i=>{
+    const div=document.createElement('div');
+    div.className='flex justify-between items-center text-sm py-1.5 border-b border-[#eee]';
+    div.innerHTML = `<span><strong>${i.number}</strong> · ${escapeHtml(i.clientSnapshot?.name||'—')}</span><span class="font-bold">${money(i.total)}</span>`;
+    ri.appendChild(div);
+  });
+}
+
+/* ============================================================
+   ESTACIONAMENTO (igual ao anterior)
+============================================================ */
+function renderSpots(){
+  const taken = occupiedSpots(), grid = $('spot-grid');
+  grid.replaceChildren();
+  spots.forEach(spot=>{
+    const el = document.createElement('button');
+    el.type='button'; el.className='spot'; el.dataset.spot=spot;
+    const record = taken.get(spot);
+    if (record){ el.classList.add('occupied'); if (record.session_type==='monthly') el.classList.add('monthly'); }
+    el.textContent = spot + ' · ' + (record ? (record.plate||'Ocupado') : 'Livre');
+    el.onclick = ()=>{
+      if (record){ selectedSessionId = record.__id; renderSessions(); renderDetail(); $('detail-content').scrollIntoView({behavior:'smooth',block:'nearest'}); }
+      else { $('spot').value = spot; $('plate').focus(); }
+    };
+    grid.appendChild(el);
+  });
+
+  const select = $('spot'), prev = select.value;
+  select.replaceChildren();
+  spots.filter(s=>!taken.has(s)).forEach(s=>{
+    const o=document.createElement('option');o.value=s;o.textContent=s;select.appendChild(o);
+  });
+  if ([...select.options].some(o=>o.value===prev)) select.value=prev;
+
+  $('free-count').textContent = spots.length - taken.size;
+  $('occupied-count').textContent = [...sessions.values()].filter(r=>r.status==='open' && r.session_type!=='monthly').length;
+  $('monthly-count').textContent = [...sessions.values()].filter(r=>r.status==='open' && isMonthlyActive(r)).length;
+  $('closed-count').textContent = [...sessions.values()].filter(r=>r.status==='closed').length;
+}
+
+function renderSessions(){
+  let visible = [...sessions.values()];
+  if (sessionFilter==='open') visible = visible.filter(r=>r.status==='open' && r.session_type!=='monthly');
+  else if (sessionFilter==='closed') visible = visible.filter(r=>r.status==='closed');
+  else if (sessionFilter==='monthly') visible = visible.filter(r=>r.session_type==='monthly');
+  visible.sort((a,b)=>(b.entry_at||'').localeCompare(a.entry_at||''));
+  $('list-empty').hidden = visible.length>0;
+  const list = $('session-list'); list.replaceChildren();
+  visible.forEach(r=>{
+    const node = document.createElement('button');
+    node.type='button'; node.className='session-row block';
+    node.dataset.id = r.__id;
+    let statusLabel, statusBg, amountText;
+    if (r.status==='closed'){ statusLabel='Encerrada'; statusBg='#eee9df'; amountText=money(r.amount_due); }
+    else if (r.session_type==='monthly'){
+      const active = isMonthlyActive(r);
+      statusLabel = active?'Mensalista':'Expirado';
+      statusBg = active?'#dbe9f4':'#f4dcdc';
+      amountText = money(r.monthly_fee)+'/mês';
+    } else { statusLabel='Aberta'; statusBg='#dcece0'; amountText='Em curso'; }
+    node.innerHTML = `
+      <span class="flex justify-between gap-2 items-start">
+        <span class="font-bold break-words">${escapeHtml(r.plate||'Sem matrícula')}</span>
+        <span class="text-xs font-bold whitespace-nowrap rounded-full px-2 py-1" style="background:${statusBg}">${statusLabel}</span>
+      </span>
+      <span class="flex justify-between gap-2 mt-2 text-sm">
+        <span>${r.spot||'—'} · ${r.session_type==='monthly'?'Mensalista':dateText(r.entry_at)}</span>
+        <span class="font-bold tabular-nums">${amountText}</span>
+      </span>`;
+    if (r.__id===selectedSessionId) node.classList.add('selected');
+    node.onclick = ()=>{ selectedSessionId = r.__id; $('close-confirmation').classList.add('hidden'); renderSessions(); renderDetail(); };
+    list.appendChild(node);
+  });
+}
+
+async function drawQR(r){
+  const canvas = $('qr-canvas'); if (!r) return;
+  const payload = JSON.stringify({ t:r.access_token, p:r.plate, s:r.spot, type:r.session_type, v:r.monthly_end||'' });
+  try { await QRCode.toCanvas(canvas, payload, { width:180, margin:1, color:{dark:'#173f32', light:'#ffffff'} }); } catch(e){ console.warn(e); }
+}
+
+function renderDetail(){
+  const r = sessions.get(selectedSessionId);
+  $('detail-empty').classList.toggle('hidden', !!r);
+  $('detail-content').classList.toggle('hidden', !r);
+  if (!r) return;
+  $('detail-plate').textContent = r.plate||'Sem matrícula';
+  const client = r.client_id ? clients.get(r.client_id) : null;
+  $('detail-owner').textContent = (r.owner_name||'—') + (client ? ' · ' + client.email : '');
+  const status = $('detail-status');
+  if (r.status==='closed'){ status.textContent='Encerrada'; status.style.background='#eee9df'; }
+  else if (r.session_type==='monthly'){ const a=isMonthlyActive(r); status.textContent=a?'Mensalista ativo':'Expirada'; status.style.background=a?'#dbe9f4':'#f4dcdc'; }
+  else { status.textContent='Aberta'; status.style.background='#dcece0'; }
+  const tb = $('detail-type-badge');
+  if (r.session_type==='monthly'){ tb.textContent='MENSALISTA'; tb.className='rounded-full px-3 py-1 text-xs font-bold badge-monthly'; }
+  else { tb.textContent='POR HORA'; tb.className='rounded-full px-3 py-1 text-xs font-bold badge-hourly'; }
+  drawQR(r);
+  $('detail-amount').textContent = r.status==='closed' ? money(r.amount_due) : r.session_type==='monthly' ? money(r.monthly_fee)+'/mês' : 'A calcular na saída';
+  $('detail-payment').textContent = r.status==='open' ? (r.session_type==='monthly' ? (r.paid==='paid'?'Pago':'Pendente') : 'A aguardar saída') : (r.paid==='paid'?'Pago':'Pendente');
+  $('detail-spot').textContent = r.spot||'—';
+  $('detail-vehicle').textContent = r.vehicle_type||'—';
+  $('detail-tariff').textContent = r.session_type==='monthly'?'— (mensal)':money(r.tariff)+'/hora';
+  $('detail-entry').textContent = dateText(r.entry_at);
+  $('detail-exit').textContent = dateText(r.exit_at);
+  $('detail-notes').textContent = r.notes||'—';
+  const mi = $('monthly-info');
+  if (r.session_type==='monthly'){ mi.classList.remove('hidden'); $('detail-monthly').textContent = money(r.monthly_fee)+' · '+dateOnly(r.monthly_start)+' → '+dateOnly(r.monthly_end); }
+  else mi.classList.add('hidden');
+  $('open-actions').classList.toggle('hidden', r.status!=='open');
+  $('monthly-actions').classList.toggle('hidden', !(r.session_type==='monthly' && r.status==='open'));
+  $('payment-actions').classList.toggle('hidden', r.status!=='closed' || r.paid==='paid');
+  $('invoice-session-btn').classList.toggle('hidden', r.status!=='closed' || !r.client_id);
+
+  const h = $('history-list'); h.replaceChildren();
+  const events = [
+    ['Entrada registada', r.entry_at, 'Lugar '+(r.spot||'—')+(r.session_type==='monthly'?' (mensalista)':'')],
+    ...(r.session_type==='monthly' ? [['Mensalidade: '+dateOnly(r.monthly_start)+' → '+dateOnly(r.monthly_end), null, money(r.monthly_fee)]] : []),
+    ...(r.exit_at ? [['Saída registada', r.exit_at, 'Valor final: '+money(r.amount_due)]] : []),
+    ...(r.paid==='paid' ? [['Pagamento recebido', null, money(r.amount_due||r.monthly_fee)]] : [])
+  ];
+  (r.access_log||[]).forEach(a=>events.push(['Acesso QR ('+a.direction+')', a.at, 'Lugar '+(a.spot||'—')]));
+  events.forEach(([t, at, d])=>{
+    const li=document.createElement('li');li.className='border-l-2 border-[#c6d9c8] pl-4 py-1';
+    li.innerHTML = `<p class="font-semibold">${escapeHtml(t)}</p><p class="text-sm" style="color:#66756d">${(at?dateText(at)+' · ':'')+escapeHtml(d)}</p>`;
+    h.appendChild(li);
+  });
+}
+
+/* ---- Estacionamento: submit, fechar, renovar, pagar, apagar ---- */
+$('entry-form').addEventListener('submit', e=>{
+  e.preventDefault(); if (!ready) return;
+  const type = $('session-type').value;
+  const plate = $('plate').value.trim().toUpperCase().replace(/\s+/g,' ');
+  const owner = $('owner').value.trim();
+  const spot = $('spot').value;
+  const clientId = $('entry-client').value;
+  if (!plate||!owner||!spots.includes(spot)||occupiedSpots().has(spot)){ toast('Verifique os campos.', true); return; }
+  if ([...sessions.values()].some(r=>r.status==='open' && String(r.plate).toUpperCase()===plate)){ toast('Matrícula já aberta.', true); return; }
+  const payload = {
+    plate, owner_name:owner, spot, vehicle_type:$('vehicle').value,
+    status:'open', paid:'pending',
+    entry_at:new Date().toISOString(), exit_at:'',
+    notes:$('notes').value.trim(), session_type:type,
+    access_token:uuid(), access_log:[], client_id: clientId||''
+  };
+  if (type==='monthly'){
+    const fee=Number($('monthly-fee').value), s=$('monthly-start').value, en=$('monthly-end').value;
+    if (!(fee>0)||!s||!en||new Date(en)<new Date(s)){ toast('Dados da mensalidade inválidos.', true); return; }
+    Object.assign(payload,{monthly_fee:Math.round(fee*100)/100, monthly_start:s, monthly_end:en, tariff:0, amount_due:0});
+  } else {
+    const t=Number($('tariff').value);
+    if (!Number.isFinite(t)||t<=0){ toast('Tarifa inválida.', true); return; }
+    Object.assign(payload,{tariff:Math.round(t*100)/100, amount_due:0, monthly_fee:0, monthly_start:'', monthly_end:''});
+  }
+  const r = dbSessions.create(payload);
+  if (!r.isOk){ toast('Falha.', true); return; }
+  $('entry-form').reset(); $('tariff').value='50'; $('session-type').value='hourly';
+  document.querySelector('[data-tab="hourly"]').click();
+  toast('Entrada registada.');
+});
+
+$('close-button').addEventListener('click', ()=>$('close-confirmation').classList.remove('hidden'));
+$('cancel-close').addEventListener('click', ()=>$('close-confirmation').classList.add('hidden'));
+$('confirm-close').addEventListener('click', ()=>{
+  const r = sessions.get(selectedSessionId);
+  if (!r||r.status!=='open'){ toast('Já encerrada.', true); return; }
+  if (r.session_type==='monthly'){
+    dbSessions.update({...r, status:'closed', exit_at:new Date().toISOString()});
+    $('close-confirmation').classList.add('hidden'); toast('Removido.'); return;
+  }
+  const now=new Date(); const hours=Math.max(1, Math.ceil((now-new Date(r.entry_at))/3600000));
+  const amount = Math.round(hours*Number(r.tariff)*100)/100;
+  dbSessions.update({...r, status:'closed', exit_at:now.toISOString(), amount_due:amount});
+  $('close-confirmation').classList.add('hidden'); toast('Valor: '+money(amount)+'.');
+});
+$('renew-monthly').addEventListener('click', ()=>{
+  const r = sessions.get(selectedSessionId); if (!r||r.session_type!=='monthly') return;
+  const b = new Date(r.monthly_end||new Date()); b.setMonth(b.getMonth()+1);
+  dbSessions.update({...r, monthly_end:b.toISOString().slice(0,10), paid:'pending'});
+  toast('Renovado até '+dateOnly(b.toISOString())+'.');
+});
+$('pay-button').addEventListener('click', ()=>{
+  const r = sessions.get(selectedSessionId); if (!r) return;
+  dbSessions.update({...r, paid:'paid'}); toast('Pagamento registado.');
+});
+$('delete-button').addEventListener('click', ()=>{
+  const r = sessions.get(selectedSessionId); if (!r) return;
+  if (!confirm('Apagar sessão?')) return;
+  dbSessions.remove(r.__id); selectedSessionId=null; toast('Apagada.');
+});
+$('invoice-session-btn').addEventListener('click', ()=>{
+  const r = sessions.get(selectedSessionId);
+  if (!r||r.status!=='closed'||!r.client_id) return;
+  const item = {
+    desc:(r.session_type==='monthly'?'Mensalidade — lugar ':'Estacionamento '+dateOnly(r.entry_at)+' a '+dateOnly(r.exit_at)+' — lugar ')+r.spot,
+    qty:1, price:r.session_type==='monthly'?Number(r.monthly_fee):Number(r.amount_due)
+  };
+  location.hash = '#/invoices';
+  setTimeout(()=>{
+    $('inv-client').value = r.client_id;
+    $('invoice-items').replaceChildren();
+    addInvoiceItem(item.desc, 1, item.price);
+    recalcInvoiceTotals();
+  }, 100);
+});
+
+/* ============================================================
+   CLIENTES
+============================================================ */
+function renderClients(){
+  const q = ($('client-search').value||'').toLowerCase().trim();
+  const list = [...clients.values()]
+    .filter(c=>!q||(c.name||'').toLowerCase().includes(q)||(c.email||'').toLowerCase().includes(q))
+    .sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+  $('clients-empty').hidden = list.length>0;
+  const box = $('client-list'); box.replaceChildren();
+  list.forEach(c=>{
+    const div=document.createElement('div');
+    div.className='surface rounded-xl p-4';
+    div.innerHTML = `
+      <div class="flex justify-between items-start gap-3 flex-wrap">
+        <div class="min-w-0">
+          <p class="font-bold">${escapeHtml(c.name)}</p>
+          <p class="text-sm" style="color:#66756d">${escapeHtml(c.email||'—')} ${c.phone?'· '+escapeHtml(c.phone):''}</p>
+          ${c.nif?`<p class="text-xs mt-1" style="color:#66756d">NIF: ${escapeHtml(c.nif)}</p>`:''}
+        </div>
+        <div class="flex gap-2">
+          <button data-edit="${c.__id}" class="rounded-lg px-3 py-1.5 text-sm font-semibold" style="background:#e9a54e;color:#173f32">Editar</button>
+          <button data-del="${c.__id}" class="rounded-lg px-3 py-1.5 text-sm font-semibold" style="background:#f4dcdc;color:#91452f">Apagar</button>
+        </div>
+      </div>`;
+    box.appendChild(div);
+  });
+  box.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>editClient(b.dataset.edit));
+  box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>deleteClient(b.dataset.del));
+
+  ['entry-client','inv-client'].forEach(id=>{
+    const sel = $(id), prev = sel.value;
+    sel.replaceChildren();
+    const o=document.createElement('option');o.value='';o.textContent=id==='entry-client'?'— Sem cliente —':'— Selecione —';sel.appendChild(o);
+    [...clients.values()].sort((a,b)=>(a.name||'').localeCompare(b.name||'')).forEach(c=>{
+      const opt=document.createElement('option');opt.value=c.__id;opt.textContent=`${c.name} · ${c.email}`;sel.appendChild(opt);
+    });
+    if ([...sel.options].some(o=>o.value===prev)) sel.value = prev;
+  });
+}
+$('client-form').addEventListener('submit', e=>{
+  e.preventDefault();
+  const data = {
+    name:$('client-name').value.trim(), email:$('client-email').value.trim(),
+    phone:$('client-phone').value.trim(), nif:$('client-nif').value.trim(),
+    address:$('client-address').value.trim(), notes:$('client-notes').value.trim()
+  };
+  if (!data.name||!data.email){ toast('Nome e email obrigatórios.', true); return; }
+  if (editingClientId){
+    dbClients.update({...clients.get(editingClientId), ...data});
+    toast('Cliente atualizado.'); resetClientForm();
+  } else {
+    dbClients.create(data); $('client-form').reset(); toast('Cliente criado.');
+  }
+});
+$('client-cancel-btn').addEventListener('click', resetClientForm);
+function resetClientForm(){
+  editingClientId=null; $('client-form').reset();
+  $('client-cancel-btn').classList.add('hidden');
+  $('client-save-btn').textContent='Guardar cliente';
+}
+function editClient(id){
+  const c = clients.get(id); if (!c) return;
+  editingClientId=id;
+  $('client-name').value=c.name||''; $('client-email').value=c.email||'';
+  $('client-phone').value=c.phone||''; $('client-nif').value=c.nif||'';
+  $('client-address').value=c.address||''; $('client-notes').value=c.notes||'';
+  $('client-cancel-btn').classList.remove('hidden');
+  $('client-save-btn').textContent='Atualizar cliente';
+  $('client-name').focus();
+}
+function deleteClient(id){
+  const c = clients.get(id); if (!c) return;
+  if (!confirm('Apagar cliente "'+c.name+'"?')) return;
+  dbClients.remove(id); toast('Cliente apagado.');
+}
+$('client-search').addEventListener('input', renderClients);
+
+/* ============================================================
+   FATURAS
+============================================================ */
+function addInvoiceItem(desc='', qty=1, price=0){
+  const wrap=document.createElement('div');
+  wrap.className='grid grid-cols-[1fr_60px_80px_32px] gap-1 items-center';
+  wrap.innerHTML = `
+    <input class="field" placeholder="Descrição" value="${escapeHtml(desc)}" data-f="desc" style="padding:8px;font-size:13px">
+    <input class="field" type="number" min="0.01" step="0.01" value="${qty}" data-f="qty" style="padding:8px;font-size:13px;text-align:right">
+    <input class="field" type="number" min="0" step="0.01" value="${price}" data-f="price" style="padding:8px;font-size:13px;text-align:right">
+    <button type="button" class="rounded-lg w-8 h-8 font-bold" style="background:#f4dcdc;color:#91452f">✕</button>`;
+  wrap.querySelector('button').onclick=()=>{wrap.remove();recalcInvoiceTotals();};
+  wrap.querySelectorAll('input').forEach(i=>i.addEventListener('input', recalcInvoiceTotals));
+  $('invoice-items').appendChild(wrap);
+  recalcInvoiceTotals();
+}
+$('add-item-btn').addEventListener('click', ()=>addInvoiceItem());
+$('inv-iva').addEventListener('input', recalcInvoiceTotals);
+function recalcInvoiceTotals(){
+  const items=[...$('invoice-items').children].map(row=>{
+    const qty=Number(row.querySelector('[data-f="qty"]').value)||0;
+    const price=Number(row.querySelector('[data-f="price"]').value)||0;
+    return qty*price;
+  });
+  const subtotal=items.reduce((a,b)=>a+b,0);
+  const ivaPct=Number($('inv-iva').value)||0;
+  const ivaAmt=subtotal*ivaPct/100;
+  $('inv-subtotal').textContent=money(subtotal);
+  $('inv-iva-amount').textContent=money(ivaAmt);
+  $('inv-total-amount').textContent=money(subtotal+ivaAmt);
+  return {subtotal, iva:ivaAmt, total:subtotal+ivaAmt};
+}
+$('invoice-form').addEventListener('submit', e=>{
+  e.preventDefault();
+  const clientId=$('inv-client').value; const c=clients.get(clientId);
+  if (!c){ toast('Selecione cliente.', true); return; }
+  const items=[...$('invoice-items').children].map(row=>({
+    desc:row.querySelector('[data-f="desc"]').value.trim(),
+    qty:Number(row.querySelector('[data-f="qty"]').value)||0,
+    price:Number(row.querySelector('[data-f="price"]').value)||0
+  })).filter(i=>i.desc && i.qty>0);
+  if (!items.length){ toast('Adicione pelo menos um item.', true); return; }
+  const {subtotal, iva, total}=recalcInvoiceTotals();
+  const seq=invoices.size+1;
+  const number='FT '+new Date().getFullYear()+'/'+String(seq).padStart(4,'0');
+  const payload={
+    number, clientId,
+    clientSnapshot:{name:c.name,email:c.email,phone:c.phone||'',nif:c.nif||'',address:c.address||''},
+    items, ivaPct:Number($('inv-iva').value)||0, subtotal, iva, total,
+    status:'draft',
+    issuedAt:$('inv-issued').value||todayISO(),
+    dueAt:$('inv-due').value||todayISO(),
+    notes:$('inv-notes').value.trim(), sentVia:[], paidAt:''
+  };
+  const r = dbInvoices.create(payload);
+  if (!r.isOk){ toast('Falha.', true); return; }
+  $('invoice-form').reset(); $('invoice-items').replaceChildren();
+  $('inv-issued').value=todayISO(); $('inv-due').value=todayISO();
+  toast('Fatura '+number+' criada.');
+  openInvoiceModal(r.value.__id);
+});
+function renderInvoices(){
+  const all=[...invoices.values()];
+  $('inv-total').textContent=all.length;
+  $('inv-draft').textContent=all.filter(i=>i.status==='draft').length;
+  $('inv-sent').textContent=all.filter(i=>i.status==='sent').length;
+  $('inv-paid').textContent=all.filter(i=>i.status==='paid').length;
+  let list = invoiceFilter==='all' ? all : all.filter(i=>i.status===invoiceFilter);
+  list.sort((a,b)=>(b.issuedAt||'').localeCompare(a.issuedAt||''));
+  $('invoices-empty').hidden = list.length>0;
+  const box=$('invoice-list'); box.replaceChildren();
+  list.forEach(i=>{
+    const sc = {draft:{bg:'#eee9df',color:'#7d6f5e',label:'Rascunho'},sent:{bg:'#dbe9f4',color:'#1d4f6e',label:'Enviada'},paid:{bg:'#dcece0',color:'#173f32',label:'Paga'}}[i.status];
+    const div=document.createElement('div'); div.className='invoice-card';
+    div.innerHTML = `
+      <div class="flex justify-between items-start gap-2 flex-wrap">
+        <div class="min-w-0">
+          <p class="font-bold">${i.number}</p>
+          <p class="text-sm" style="color:#66756d">${escapeHtml(i.clientSnapshot?.name||'—')} · ${escapeHtml(i.clientSnapshot?.email||'')}</p>
+          <p class="text-xs mt-1" style="color:#66756d">Emitida ${dateOnly(i.issuedAt)} · Vence ${dateOnly(i.dueAt)}</p>
+        </div>
+        <div class="text-right">
+          <p class="font-bold text-lg">${money(i.total)}</p>
+          <span class="inline-block text-xs font-bold px-2 py-1 rounded-full" style="background:${sc.bg};color:${sc.color}">${sc.label}</span>
+        </div>
+      </div>
+      <div class="flex gap-2 mt-3">
+        <button data-view="${i.__id}" class="rounded-lg px-3 py-1.5 text-sm font-semibold" style="background:#e9a54e;color:#173f32">Ver / Enviar</button>
+        <button data-del="${i.__id}" class="rounded-lg px-3 py-1.5 text-sm font-semibold" style="background:#f4dcdc;color:#91452f">Apagar</button>
+      </div>`;
+    box.appendChild(div);
+  });
+  box.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>openInvoiceModal(b.dataset.view));
+  box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
+    if (!confirm('Apagar fatura?')) return;
+    dbInvoices.remove(b.dataset.del); toast('Apagada.');
+  });
+}
+$('invoice-filter').addEventListener('change', e=>{invoiceFilter=e.target.value;renderInvoices();});
+
+function openInvoiceModal(id){
+  currentInvoiceId=id;
+  renderInvoiceView();
+  const m=$('invoice-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+}
+function closeInvoiceModal(){
+  const m=$('invoice-modal'); m.classList.add('hidden'); m.classList.remove('flex'); currentInvoiceId=null;
+}
+function renderInvoiceView(){
+  const inv=invoices.get(currentInvoiceId); if (!inv) return;
+  const c=inv.clientSnapshot;
+  const itemsHtml = inv.items.map(it=>`
+    <tr>
+      <td style="padding:8px 6px;border-bottom:1px solid #eee">${escapeHtml(it.desc)}</td>
+      <td style="padding:8px 6px;text-align:right;border-bottom:1px solid #eee">${it.qty}</td>
+      <td style="padding:8px 6px;text-align:right;border-bottom:1px solid #eee">${money(it.price)}</td>
+      <td style="padding:8px 6px;text-align:right;border-bottom:1px solid #eee">${money(it.qty*it.price)}</td>
+    </tr>`).join('');
+  $('invoice-view').innerHTML = `
+    <div class="flex justify-between items-start flex-wrap gap-4 mb-6">
+      <div>
+        <div class="flex items-center gap-3 mb-2">
+          <div class="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-lg" style="background:#e9a54e;color:#173f32">P</div>
+          <p class="display font-semibold text-xl">Taka Awy</p>
+        </div>
+        <p class="text-xs" style="color:#66756d">Gestão de Estacionamento<br>Maputo, Moçambique</p>
+      </div>
+      <div class="text-right">
+        <p class="display font-semibold text-2xl">${inv.number}</p>
+        <p class="text-sm" style="color:#66756d">Emissão: ${dateOnly(inv.issuedAt)}</p>
+        <p class="text-sm" style="color:#66756d">Vence: ${dateOnly(inv.dueAt)}</p>
+      </div>
+    </div>
+    <div class="rounded-xl p-4 mb-6" style="background:#f7f2e6">
+      <p class="text-xs uppercase font-bold mb-1" style="color:#a56830">Cliente</p>
+      <p class="font-bold">${escapeHtml(c.name)}</p>
+      <p class="text-sm">${escapeHtml(c.email)}${c.phone?' · '+escapeHtml(c.phone):''}</p>
+      ${c.nif?`<p class="text-sm">NIF: ${escapeHtml(c.nif)}</p>`:''}
+      ${c.address?`<p class="text-sm">${escapeHtml(c.address)}</p>`:''}
+    </div>
+    <table style="width:100%;border-collapse:collapse;font-size:14px">
+      <thead><tr style="background:#173f32;color:#fff">
+        <th style="padding:8px 6px;text-align:left">Descrição</th>
+        <th style="padding:8px 6px;text-align:right;width:60px">Qtd</th>
+        <th style="padding:8px 6px;text-align:right;width:100px">Preço</th>
+        <th style="padding:8px 6px;text-align:right;width:100px">Total</th>
+      </tr></thead>
+      <tbody>${itemsHtml}</tbody>
+    </table>
+    <div class="mt-4 flex justify-end">
+      <div style="min-width:220px;font-size:14px">
+        <div class="flex justify-between py-1"><span>Subtotal</span><span>${money(inv.subtotal)}</span></div>
+        <div class="flex justify-between py-1"><span>IVA (${inv.ivaPct}%)</span><span>${money(inv.iva)}</span></div>
+        <div class="flex justify-between py-2 font-bold text-lg border-t border-[#e3e6dd] mt-1"><span>Total</span><span>${money(inv.total)}</span></div>
+      </div>
+    </div>
+    ${inv.notes?`<p class="mt-4 text-sm" style="color:#66756d">Notas: ${escapeHtml(inv.notes)}</p>`:''}
+    ${inv.sentVia?.length?`<p class="mt-2 text-xs" style="color:#66756d">Enviada via: ${inv.sentVia.join(', ')}</p>`:''}
+  `;
+  $('invoice-send-email').onclick = ()=>sendInvoiceByEmail(inv);
+  $('invoice-send-whatsapp').onclick = ()=>sendInvoiceByWhatsApp(inv);
+  $('invoice-mark-sent').onclick = ()=>{ dbInvoices.update({...inv, status:'sent'}); toast('Marcada enviada.'); renderInvoiceView(); };
+  $('invoice-mark-paid').onclick = ()=>{ dbInvoices.update({...inv, status:'paid', paidAt:new Date().toISOString()}); toast('Marcada paga.'); renderInvoiceView(); };
+}
+function invoiceAsText(inv){
+  const lines = inv.items.map(it=>`• ${it.desc} — ${it.qty} × ${money(it.price)} = ${money(it.qty*it.price)}`);
+  return `Fatura ${inv.number}\nCliente: ${inv.clientSnapshot.name}\nEmissão: ${dateOnly(inv.issuedAt)} · Vencimento: ${dateOnly(inv.dueAt)}\n\n` +
+    lines.join('\n') +
+    `\n\nSubtotal: ${money(inv.subtotal)}\nIVA (${inv.ivaPct}%): ${money(inv.iva)}\nTotal: ${money(inv.total)}\n\nObrigado!\nTaka Awy`;
+}
+function sendInvoiceByEmail(inv){
+  const subject = encodeURIComponent('Fatura ' + inv.number + ' — Taka Awy');
+  const body = encodeURIComponent(invoiceAsText(inv));
+  const to = encodeURIComponent(inv.clientSnapshot.email||'');
+  window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
+  const sentVia = Array.from(new Set([...(inv.sentVia||[]), 'email']));
+  dbInvoices.update({...inv, sentVia, status: inv.status==='paid'?'paid':'sent'});
+  toast('Cliente de email aberto.');
+  setTimeout(renderInvoiceView, 500);
+}
+function sendInvoiceByWhatsApp(inv){
+  const phone = (inv.clientSnapshot.phone||'').replace(/\D/g,'');
+  const text = encodeURIComponent(invoiceAsText(inv));
+  window.open(phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`, '_blank');
+  const sentVia = Array.from(new Set([...(inv.sentVia||[]), 'whatsapp']));
+  dbInvoices.update({...inv, sentVia, status: inv.status==='paid'?'paid':'sent'});
+  toast('WhatsApp aberto.');
+  setTimeout(renderInvoiceView, 500);
+}
+
+/* ============================================================
+   RELATÓRIO MENSAL
+============================================================ */
+function generateReport(){
+  const now = new Date();
+  if (!$('report-month').value) $('report-month').value = now.getMonth()+1;
+  if (!$('report-year').value) $('report-year').value = now.getFullYear();
+
+  const month = Number($('report-month').value);
+  const year = Number($('report-year').value);
+
+  const start = new Date(year, month-1, 1, 0, 0, 0, 0);
+  const end = new Date(year, month, 1, 0, 0, 0, 0);
+
+  const inRange = iso => {
+    if (!iso) return false;
+    const d = new Date(iso);
+    return d >= start && d < end;
+  };
+
+  // Cabeçalho
+  const monthNames = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  $('report-title').textContent = `${monthNames[month-1]} ${year}`;
+  $('report-generated-at').textContent = new Intl.DateTimeFormat('pt-PT',{dateStyle:'short',timeStyle:'short'}).format(new Date());
+
+  // Sessões encerradas no mês
+  const closedSessions = [...sessions.values()].filter(s => s.status==='closed' && inRange(s.exit_at));
+  const hourlyRev = closedSessions.filter(s=>s.session_type!=='monthly' && s.paid==='paid').reduce((a,s)=>a+Number(s.amount_due||0),0);
+  const monthlyRev = closedSessions.filter(s=>s.session_type==='monthly' && s.paid==='paid').reduce((a,s)=>a+Number(s.monthly_fee||0),0);
+
+  // Faturas emitidas no mês
+  const monthInvoices = [...invoices.values()].filter(i => inRange(i.issuedAt));
+  const invPaid = monthInvoices.filter(i=>i.status==='paid');
+  const invSent = monthInvoices.filter(i=>i.status==='sent');
+  const invDraft = monthInvoices.filter(i=>i.status==='draft');
+  const invPaidRevenue = invPaid.reduce((a,i)=>a+Number(i.total||0),0);
+  const invPending = [...invSent, ...invDraft].reduce((a,i)=>a+Number(i.total||0),0);
+
+  const totalRevenue = hourlyRev + monthlyRev + invPaidRevenue;
+  const paymentRate = closedSessions.length
+    ? Math.round((closedSessions.filter(s=>s.paid==='paid').length / closedSessions.length) * 100)
+    : 0;
+
+  $('rp-revenue').textContent = money(totalRevenue);
+  $('rp-sessions').textContent = closedSessions.length;
+  $('rp-invoices').textContent = monthInvoices.length;
+  $('rp-payment-rate').textContent = paymentRate + '%';
+
+  $('rp-hourly').textContent = money(hourlyRev);
+  $('rp-monthly').textContent = money(monthlyRev);
+  $('rp-invoiced').textContent = money(invPaidRevenue);
+  $('rp-total').textContent = money(totalRevenue);
+
+  $('rp-inv-draft').textContent = invDraft.length;
+  $('rp-inv-sent').textContent = invSent.length;
+  $('rp-inv-paid').textContent = invPaid.length;
+  $('rp-inv-pending').textContent = money(invPending);
+
+  // Top clientes
+  const byClient = new Map();
+  closedSessions.forEach(s=>{
+    if (!s.client_id) return;
+    const c = clients.get(s.client_id);
+    const key = s.client_id;
+    if (!byClient.has(key)) byClient.set(key, {name:c?.name||'—', count:0, total:0});
+    const row = byClient.get(key);
+    row.count++;
+    row.total += Number(s.session_type==='monthly' ? s.monthly_fee : s.amount_due)||0;
+  });
+  monthInvoices.forEach(i=>{
+    const key = i.clientId;
+    if (!byClient.has(key)) byClient.set(key, {name:i.clientSnapshot?.name||'—', count:0, total:0});
+    byClient.get(key).total += Number(i.total||0);
+  });
+  const top = [...byClient.entries()].sort((a,b)=>b[1].total-a[1].total).slice(0,10);
+  const topBox = $('rp-top-clients'); topBox.replaceChildren();
+  if (!top.length){
+    const p=document.createElement('p');p.className='text-sm';p.style.color='#66756d';p.textContent='Sem dados de clientes neste mês.';topBox.appendChild(p);
+  } else {
+    const table=document.createElement('table');table.className='report-table';
+    table.innerHTML = `<thead><tr><th>Cliente</th><th class="num">Sessões</th><th class="num">Total</th></tr></thead><tbody></tbody>`;
+    const tbody=table.querySelector('tbody');
+    top.forEach(([id, r])=>{
+      const tr=document.createElement('tr');
+      tr.innerHTML = `<td>${escapeHtml(r.name)}</td><td class="num">${r.count}</td><td class="num">${money(r.total)}</td>`;
+      tbody.appendChild(tr);
+    });
+    topBox.appendChild(table);
+  }
+
+  // Sessões detalhadas
+  const tbody = $('rp-sessions-body'); tbody.replaceChildren();
+  $('rp-sessions-empty').hidden = closedSessions.length>0;
+  closedSessions.sort((a,b)=>(a.exit_at||'').localeCompare(b.exit_at||''));
+  closedSessions.forEach(s=>{
+    const tr = document.createElement('tr');
+    const hours = s.entry_at && s.exit_at ? Math.max(1, Math.ceil((new Date(s.exit_at)-new Date(s.entry_at))/3600000)) : '—';
+    const amount = s.session_type==='monthly' ? Number(s.monthly_fee) : Number(s.amount_due);
+    tr.innerHTML = `
+      <td><strong>${escapeHtml(s.plate||'—')}</strong></td>
+      <td>${s.spot||'—'}</td>
+      <td>${s.session_type==='monthly'?'Mensalista':'Hora'}</td>
+      <td>${dateText(s.entry_at)}</td>
+      <td>${dateText(s.exit_at)}</td>
+      <td class="num">${hours}</td>
+      <td class="num">${money(amount)}</td>
+      <td>${s.paid==='paid'?'✓ Pago':'Pendente'}</td>`;
+    tbody.appendChild(tr);
+  });
+
+  // Faturas detalhadas
+  const ib = $('rp-invoices-body'); ib.replaceChildren();
+  $('rp-invoices-empty').hidden = monthInvoices.length>0;
+  monthInvoices.sort((a,b)=>(a.issuedAt||'').localeCompare(b.issuedAt||''));
+  monthInvoices.forEach(i=>{
+    const tr = document.createElement('tr');
+    const st = {draft:'Rascunho',sent:'Enviada',paid:'Paga'}[i.status]||i.status;
+    tr.innerHTML = `
+      <td><strong>${i.number}</strong></td>
+      <td>${escapeHtml(i.clientSnapshot?.name||'—')}</td>
+      <td>${dateOnly(i.issuedAt)}</td>
+      <td>${st}</td>
+      <td class="num">${money(i.subtotal)}</td>
+      <td class="num">${money(i.iva)}</td>
+      <td class="num">${money(i.total)}</td>`;
+    ib.appendChild(tr);
+  });
+}
+
+$('report-generate').addEventListener('click', generateReport);
+$('report-print').addEventListener('click', ()=>window.print());
+$('report-export').addEventListener('click', ()=>{
+  const month = Number($('report-month').value);
+  const year = Number($('report-year').value);
+  const start = new Date(year, month-1, 1); const end = new Date(year, month, 1);
+  const inRange = iso => iso && new Date(iso) >= start && new Date(iso) < end;
+  const data = {
+    title: `Relatório ${month}/${year}`,
+    generatedAt: new Date().toISOString(),
+    period: {month, year},
+    sessions: [...sessions.values()].filter(s=>s.status==='closed' && inRange(s.exit_at)),
+    invoices: [...invoices.values()].filter(i=>inRange(i.issuedAt)),
+    totals: {
+      revenue: $('rp-revenue').textContent,
+      sessions: $('rp-sessions').textContent,
+      invoices: $('rp-invoices').textContent
+    }
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `relatorio-${year}-${String(month).padStart(2,'0')}.json`; a.click();
+  URL.revokeObjectURL(url);
+  toast('Relatório exportado.');
+});
+
+/* ============================================================
+   SCANNER QR
+============================================================ */
+$('global-scan-btn').addEventListener('click', ()=>{
+  const m=$('scanner-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+  $('scan-result').textContent='';
+  scanner = new Html5Qrcode("qr-reader");
+  Html5Qrcode.getCameras().then(cams=>{
+    if (!cams||!cams.length){ $('scan-result').textContent='Sem câmara.'; return; }
+    scanner.start(cams[cams.length-1].id, {fps:10, qrbox:250}, t=>handleScan(t), ()=>{}).catch(e=>$('scan-result').textContent='Erro: '+e);
+  }).catch(()=>$('scan-result').textContent='Permissão necessária.');
+});
+$('close-scanner').addEventListener('click', async ()=>{
+  if (scanner){ try{ await scanner.stop(); await scanner.clear(); }catch{} scanner=null; }
+  const m=$('scanner-modal'); m.classList.add('hidden'); m.classList.remove('flex');
+});
+async function handleScan(text){
+  if (scanner){ try{ await scanner.stop(); await scanner.clear(); }catch{} scanner=null; }
+  $('scan-result').textContent='A processar…';
+  let p; try { p = JSON.parse(text); } catch { $('scan-result').textContent='QR inválido.'; return; }
+  const r = [...sessions.values()].find(x=>x.access_token===p.t);
+  if (!r){ $('scan-result').textContent='Sessão não encontrada.'; return; }
+  if (r.status==='closed'){ $('scan-result').textContent='Encerrada.'; return; }
+  if (r.session_type==='monthly' && !isMonthlyActive(r)){ $('scan-result').textContent='Mensalidade expirada.'; return; }
+  const now=new Date().toISOString();
+  const last=r.access_log?.slice(-1)[0]?.direction;
+  const dir = last==='entrada'?'saída':'entrada';
+  dbSessions.update({...r, access_log:[...(r.access_log||[]), {at:now, direction:dir, spot:r.spot}], last_access:now});
+  $('scan-result').textContent = `✅ ${dir.toUpperCase()}: ${r.plate} — ${r.spot}`;
+}
+
+/* ============================================================
+   BACKUP
+============================================================ */
+function exportBackup(){
+  const blob = new Blob([JSON.stringify({
+    version:2, exportedAt:new Date().toISOString(),
+    sessions: dbSessions.all(), clients: dbClients.all(), invoices: dbInvoices.all()
+  }, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a=document.createElement('a'); a.href=url; a.download=`takaawy-backup-${todayISO()}.json`; a.click();
+  URL.revokeObjectURL(url); toast('Backup exportado.');
+}
+async function importBackup(e){
+  const f = e.target.files[0]; if (!f) return;
+  if (!confirm('Substituir todos os dados?')){ e.target.value=''; return; }
+  try {
+    const data = JSON.parse(await f.text());
+    localStorage.setItem('takaawy:records', JSON.stringify((data.sessions||data.records||[]).map(x=>({...x, __id:x.__id||uuid(), access_token:x.access_token||uuid(), access_log:x.access_log||[], session_type:x.session_type||'hourly'}))));
+    localStorage.setItem('takaawy:clients', JSON.stringify((data.clients||[]).map(x=>({...x, __id:x.__id||uuid()}))));
+    localStorage.setItem('takaawy:invoices', JSON.stringify((data.invoices||[]).map(x=>({...x, __id:x.__id||uuid()}))));
+    location.reload();
+  } catch(err){ toast('Falha: '+err.message, true); }
+  e.target.value='';
+}
+
+/* ============================================================
+   INIT
+============================================================ */
+(function init(){
+  dbSessions.init(data=>{
+    sessions.clear();
+    data.forEach(r=>{
+      if (!r.session_type) r.session_type='hourly';
+      if (!r.access_token) r.access_token=uuid();
+      if (!r.access_log) r.access_log=[];
+      sessions.set(r.__id, r);
+    });
+    if ($('page-parking').classList.contains('active')){ renderSpots(); renderSessions(); renderDetail(); }
+    if ($('page-dashboard').classList.contains('active')) renderDashboard();
+  });
+  dbClients.init(data=>{
+    clients.clear(); data.forEach(c=>{ if (!c.__id) c.__id=uuid(); clients.set(c.__id, c); });
+    if ($('page-clients').classList.contains('active')) renderClients();
+    if ($('page-dashboard').classList.contains('active')) renderDashboard();
+  });
+  dbInvoices.init(data=>{
+    invoices.clear(); data.forEach(i=>{ if (!i.__id) i.__id=uuid(); invoices.set(i.__id, i); });
+    if ($('page-invoices').classList.contains('active')) renderInvoices();
+    if ($('page-dashboard').classList.contains('active')) renderDashboard();
+  });
+
+  ready = true;
+  $('inv-issued').value = todayISO();
+  $('inv-due').value = todayISO();
+  $('report-month').value = new Date().getMonth()+1;
+  $('report-year').value = new Date().getFullYear();
+  addInvoiceItem();
+
+  document.querySelectorAll('[data-tab]').forEach(btn=>btn.addEventListener('click', ()=>{
+    const t=btn.dataset.tab; $('session-type').value=t;
+    document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('active',b===btn);b.classList.toggle('border',b!==btn);});
+    $('hourly-fields').classList.toggle('hidden', t!=='hourly');
+    $('monthly-fields').classList.toggle('hidden', t!=='monthly');
+    if (t==='monthly'){ const s=new Date(); const e=new Date(); e.setMonth(e.getMonth()+1); $('monthly-start').value=s.toISOString().slice(0,10); $('monthly-end').value=e.toISOString().slice(0,10); }
+  }));
+  document.querySelectorAll('[data-filter]').forEach(btn=>btn.addEventListener('click', ()=>{
+    sessionFilter=btn.dataset.filter;
+    document.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('active',b===btn));
+    renderSessions();
+  }));
+
+  navigate();
+})();
+</script>
+</body>
+</html>
